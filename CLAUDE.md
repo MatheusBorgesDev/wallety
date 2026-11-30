@@ -10,6 +10,10 @@ Digital wallet API built on a double-entry ledger, with a small web app on top.
   common error shape. `api/src/routes`: the route declarations themselves.
 - `api/src/experiment`: load harness that compares the concurrency strategies; results in `experiments/`.
 - `api/src/webhooks`, `api/src/worker.ts`: outbox delivery, run as a separate process from the same image.
+- `web/`: the web app. Vite, React, TypeScript, CSS Modules, TanStack Query; `openapi-fetch` over types
+  generated from the OpenAPI document (`web/src/api/schema.d.ts`). `web/e2e`: Playwright tests against the
+  running stack. `web/tools/api-types`: the type generator, a package of its own because `openapi-typescript`
+  needs the TypeScript 5 compiler API.
 - `infra/`: one-time cloud setup scripts.
 - `.github/workflows/`: CI and deployment.
 
@@ -19,7 +23,15 @@ Digital wallet API built on a double-entry ledger, with a small web app on top.
 - `npm run test:integration`: needs `docker compose up -d postgres`. Integration tests are named `*.int.test.ts`.
 - `npm run generate`: after any change to `prisma/schema.prisma`.
 - `npm run experiment`: load experiment over the concurrency strategies. It wipes the database in `DATABASE_URL`.
-- `docker compose up --build` (repository root): database, migrations and API. `API_PORT` sets the host port.
+- `npm run openapi`: prints the OpenAPI document built from the route declarations.
+- `docker compose up --build` (repository root): database, migrations, API, delivery process and web app.
+  `API_PORT` and `WEB_PORT` set the host ports.
+
+## Commands (run in `web/`)
+- `npm run lint`, `npm run typecheck`, `npm run test:unit`, `npm run build`
+- `npm run generate:api`: after any change to a route schema in the API. `npm run check:api` fails when the
+  committed client is stale; CI runs it.
+- `npm run test:e2e`: needs the compose stack running. `E2E_BASE_URL` and `E2E_API_URL` point it elsewhere.
 
 ## Conventions
 - Code, comments, test descriptions and documentation are written in English.
@@ -35,6 +47,10 @@ Digital wallet API built on a double-entry ledger, with a small web app on top.
 - Money crosses the API as a string of an integer in minor units.
 - Removal is by whole sandbox, through `api/src/infra/db/purge.ts`, on the cleanup login. A new table that
   holds sandbox data needs its `GRANT`s in the migration and a `DELETE` there.
+- Web app: every visible string lives in `web/src/i18n/en.ts` and `pt-BR.ts`; the second is typed by the
+  first, so a missing translation does not compile. Money is formatted from the string, never through a number.
+  Nothing inline and no `data:` URI: the build runs under the Content-Security-Policy in `web/csp.ts`.
+  A new screen gets a line in `web/e2e/accessibility.spec.ts`.
 - Never state more than the facts support. Numbers are measured, with date and method, never estimated.
 
 ## Domain rules

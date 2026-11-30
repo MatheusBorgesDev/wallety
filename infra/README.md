@@ -1,8 +1,8 @@
 # Infrastructure
 
 The API and the webhook delivery process run as containers on Google Cloud Run, from the same image, with
-PostgreSQL on Neon. Deployment is a job of the
-CI workflow: it runs only for pushes to `main`, after every check passed.
+PostgreSQL on Neon. The web app is static files on Vercel. Deployment is two jobs of the CI workflow: they run
+only for pushes to `main`, after every check passed.
 
 ## One-time setup
 
@@ -70,6 +70,20 @@ All of them live in Secret Manager and nowhere else.
 3. Releases a new Cloud Run revision of the API, which runs as the runtime service account.
 4. Releases the delivery process: the same image started with `dist/worker.js`, private, with its own identity.
 5. Calls `GET /health` on the public URL and fails the job if the API cannot reach the database.
+
+## Web app
+
+Vercel hosts the built files and does not build from git (`web/vercel.json` turns that off): the `Publish the
+web app` job builds with the address of the API and uploads the result, after the API release of the same
+commit. The address of the API is compiled into the bundle and into its Content-Security-Policy.
+
+| GitHub Actions setting | Kind | Value |
+|---|---|---|
+| `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | Repository variables | Ids of the Vercel team and project |
+| `WEB_ORIGIN` | Repository variable | Public origin of the web app, for example `https://wallety.example.com`. The API allows cross-origin calls from it and from nowhere else |
+| `VERCEL_TOKEN` | Secret of the `production` environment | Token the job publishes with |
+
+Until `VERCEL_PROJECT_ID` is set, the job is skipped.
 
 ## Webhook delivery
 

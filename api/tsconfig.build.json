@@ -8,6 +8,7 @@
   "exclude": [
     "src/**/*.test.ts",
     "src/test/**",
-    "src/experiment/**"
+    "src/experiment/**",
+    "src/http/emit-openapi.ts"
   ]
 }

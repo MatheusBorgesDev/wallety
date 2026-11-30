@@ -14,7 +14,7 @@ export type EntryView = {
   currency: string;
   createdAt: Date;
   // The other side of the transfer. The system account has no id to show.
-  counterparty: { accountId: string | null; name: string; kind: "USER" | "SYSTEM" };
+  counterparty: { accountId: string | null; name: string; ownerName: string | null; kind: "USER" | "SYSTEM" };
 };
 
 export type EntryCursor = { createdAt: Date; id: string };
@@ -49,13 +49,19 @@ export function createWalletQueries(prisma: PrismaClient) {
         return null;
       }
       const rows = await prisma.$queryRaw<
-        (Omit<EntryView, "counterparty"> & { otherAccountId: string; otherName: string; otherKind: "USER" | "SYSTEM" })[]
+        (Omit<EntryView, "counterparty"> & {
+          otherAccountId: string;
+          otherName: string;
+          otherOwnerName: string | null;
+          otherKind: "USER" | "SYSTEM";
+        })[]
       >`
         SELECT e."id", e."transferId", e."amount"::text AS "amount", e."currency"::text AS "currency", e."createdAt",
-               o."accountId" AS "otherAccountId", oa."name" AS "otherName", oa."kind"::text AS "otherKind"
+               o."accountId" AS "otherAccountId", oa."name" AS "otherName", ou."displayName" AS "otherOwnerName", oa."kind"::text AS "otherKind"
           FROM "ledger_entries" e
           JOIN "ledger_entries" o ON o."transferId" = e."transferId" AND o."id" <> e."id"
           JOIN "accounts" oa ON oa."id" = o."accountId"
+          LEFT JOIN "users" ou ON ou."id" = oa."userId"
          WHERE e."accountId" = ${accountId}
            AND (${page.after?.createdAt ?? null}::timestamp IS NULL
                 OR (e."createdAt", e."id") < (${page.after?.createdAt ?? null}::timestamp, ${page.after?.id ?? null}))
@@ -64,9 +70,14 @@ export function createWalletQueries(prisma: PrismaClient) {
       const pageRows = rows.slice(0, page.limit);
       const last = pageRows.at(-1);
       return {
-        entries: pageRows.map(({ otherAccountId, otherName, otherKind, ...entry }) => ({
+        entries: pageRows.map(({ otherAccountId, otherName, otherOwnerName, otherKind, ...entry }) => ({
           ...entry,
-          counterparty: { accountId: otherKind === "SYSTEM" ? null : otherAccountId, name: otherName, kind: otherKind },
+          counterparty: {
+            accountId: otherKind === "SYSTEM" ? null : otherAccountId,
+            name: otherName,
+            ownerName: otherOwnerName,
+            kind: otherKind,
+          },
         })),
         next: rows.length > page.limit && last ? { createdAt: last.createdAt, id: last.id } : null,
       };

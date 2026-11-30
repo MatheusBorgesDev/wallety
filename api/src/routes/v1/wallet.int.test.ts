@@ -209,8 +209,8 @@ describe("statement", () => {
     expect(res.status).toBe(200);
     expect(res.body.nextCursor).toBeNull();
     expect(res.body.entries).toMatchObject([
-      { amount: "-300", currency: "BRL", counterparty: { accountId: user.recipientAccountId, name: "Main", kind: "USER" } },
-      { amount: "100000", currency: "BRL", counterparty: { accountId: null, kind: "SYSTEM" } },
+      { amount: "-300", currency: "BRL", counterparty: { accountId: user.recipientAccountId, name: "Main", ownerName: "Sample recipient", kind: "USER" } },
+      { amount: "100000", currency: "BRL", counterparty: { accountId: null, ownerName: null, kind: "SYSTEM" } },
     ]);
   });
 

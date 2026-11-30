@@ -41,7 +41,8 @@ const entrySchema = z
     createdAt: z.iso.datetime(),
     counterparty: z.object({
       accountId: z.uuid().nullable().describe("Null when the other side is the system account"),
-      name: z.string(),
+      name: z.string().describe("Name of the other account"),
+      ownerName: z.string().nullable().describe("Who the other account belongs to. Null for the system account"),
       kind: z.enum(["USER", "SYSTEM"]),
     }),
   })

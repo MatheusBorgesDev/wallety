@@ -46,6 +46,11 @@ const apiDescription = [
 ].join("\n");
 
 export function createApp(options: AppOptions = {}): Express {
+  return createApi(options).app;
+}
+
+// The application together with the OpenAPI document generated from its routes.
+export function createApi(options: AppOptions = {}): { app: Express; document: unknown } {
   const env = loadApiEnv();
   const logger = options.logger ?? defaultLogger();
   const webhookSigningSecret = options.webhookSigningSecret ?? env.webhookSigningSecret;
@@ -107,7 +112,7 @@ export function createApp(options: AppOptions = {}): Express {
   mountDocs(app, document);
   app.use(notFoundHandler);
   app.use(errorHandler);
-  return app;
+  return { app, document };
 }
 
 function defaultLogger(): Logger {

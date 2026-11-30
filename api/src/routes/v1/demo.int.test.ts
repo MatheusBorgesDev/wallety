@@ -59,7 +59,7 @@ describe("demo entry", () => {
     expect(statement.body.entries).toHaveLength(1);
     expect(statement.body.entries[0]).toMatchObject({
       amount: "100000",
-      counterparty: { accountId: null, name: "System BRL", kind: "SYSTEM" },
+      counterparty: { accountId: null, name: "System BRL", ownerName: null, kind: "SYSTEM" },
     });
     // The balance is that one entry; the system account carries the other side; no other
     // account in the database has a balance at all.

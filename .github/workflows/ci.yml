@@ -126,11 +126,89 @@ jobs:
         if: always()
         run: docker compose down -v
 
+  web:
+    name: Web app
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            web/tools/api-types/package-lock.json
+            api/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:unit
+      - run: npm run build
+      - name: Typed client matches the OpenAPI document of the API
+        # Regenerates the client from the route declarations of the API and fails on any difference.
+        run: |
+          npm ci --prefix ../api
+          npm run generate --prefix ../api
+          npm ci --prefix tools/api-types
+          npm run check:api
+
+  e2e:
+    name: End-to-end tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start database, migrations, API, delivery process and web app
+        run: docker compose up -d --build
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install Playwright and its browser
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Wait for the API and the web app
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl -sf -o /dev/null http://localhost:3000/health && curl -sf -o /dev/null http://localhost:5173/; then exit 0; fi
+            sleep 1
+          done
+          docker compose logs
+          exit 1
+      - name: Demo, double send, statement, webhook retries, accessibility and 320 px, in a real browser
+        working-directory: web
+        run: npm run test:e2e
+      - name: Keep the report of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: |
+            web/playwright-report
+            web/test-results
+          retention-days: 7
+      - name: Logs of a failed run
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
+
   deploy:
     name: Deploy to production
     # Runs only for pushes to main, only after every check above passed, and only once the
     # Google Cloud project is configured (see infra/gcp-setup.sh).
-    needs: [lint-typecheck, unit, integration, image]
+    needs: [lint-typecheck, unit, integration, image, web, e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.GCP_PROJECT_ID != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -141,6 +219,8 @@ jobs:
     permissions:
       contents: read
       id-token: write # exchanges the GitHub OIDC token for short-lived Google credentials; no stored key
+    outputs:
+      api_url: ${{ steps.smoke.outputs.url }}
     defaults:
       run:
         working-directory: .
@@ -187,7 +267,7 @@ jobs:
             --image="$IMAGE" \
             --service-account="${{ vars.GCP_RUNTIME_SERVICE_ACCOUNT }}" \
             --update-secrets="DATABASE_URL=${DB_SECRET}:latest,WEBHOOK_SIGNING_SECRET=${SIGNING_SECRET}:latest,JWT_SECRET=${JWT_SECRET_NAME}:latest,PURGE_DATABASE_URL=${PURGE_DB_SECRET}:latest,PURGE_SECRET=${PURGE_SECRET_NAME}:latest" \
-            --update-env-vars="TRUST_PROXY=1" \
+            --update-env-vars="TRUST_PROXY=1,CORS_ORIGINS=${{ vars.WEB_ORIGIN }}" \
             --max-instances=2 \
             --memory=512Mi \
             --cpu=1 \
@@ -223,12 +303,59 @@ jobs:
               --quiet
           fi
       - name: Smoke test in production
+        id: smoke
         run: |
           url="$(gcloud run services describe "$SERVICE" --project="${{ vars.GCP_PROJECT_ID }}" --region="${{ vars.GCP_REGION }}" --format='value(status.url)')"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
           for attempt in $(seq 1 12); do
             status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$url/health" || true)
             echo "attempt $attempt: GET /health -> $status"
             if [ "$status" = "200" ]; then exit 0; fi
+            sleep 5
+          done
+          exit 1
+
+  deploy-web:
+    name: Publish the web app
+    # After the API release, so the app never points at an API older than itself. The hosting
+    # platform does not build from git: this job is the only way a version goes out.
+    needs: [deploy]
+    if: vars.VERCEL_PROJECT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    concurrency:
+      group: deploy-web-production
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: web
+    env:
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      # The address is compiled into the bundle and into its Content-Security-Policy.
+      VITE_API_URL: ${{ needs.deploy.outputs.api_url }}
+      VERCEL_CLI: vercel@68.0.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Build
+        run: |
+          npx --yes "$VERCEL_CLI" pull --yes --environment=production --token="$VERCEL_TOKEN"
+          npx --yes "$VERCEL_CLI" build --prod --token="$VERCEL_TOKEN"
+      - name: Publish
+        run: npx --yes "$VERCEL_CLI" deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+      - name: The published app answers and points at the API
+        run: |
+          for attempt in $(seq 1 12); do
+            if curl -sf --max-time 20 "${{ vars.WEB_ORIGIN }}/" | grep -q "connect-src ${VITE_API_URL}"; then exit 0; fi
+            echo "attempt $attempt: not yet"
             sleep 5
           done
           exit 1

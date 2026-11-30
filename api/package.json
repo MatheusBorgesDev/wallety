@@ -17,6 +17,7 @@
     "test:unit": "vitest run --project unit",
     "test:integration": "sh scripts/migrate-test-db.sh && VITEST_MAX_WORKERS=1 vitest run --project integration",
     "test:watch": "vitest",
+    "openapi": "tsx src/http/emit-openapi.ts",
     "experiment": "tsx src/experiment/run.ts",
     "experiment:report": "tsx src/experiment/report-cli.ts"
   },

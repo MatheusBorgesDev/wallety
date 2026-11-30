@@ -1,5 +1,5 @@
-# `docker compose up` brings up the database, applies the migrations and starts the API
-# and the webhook delivery process.
+# `docker compose up` brings up the database, applies the migrations and starts the API,
+# the webhook delivery process and the web app (http://localhost:5173).
 # For local development with `npm run dev`, start only the database: `docker compose up -d postgres`.
 # The credentials below are local-only defaults, not secrets.
 services:
@@ -47,6 +47,8 @@ services:
       # The cleanup of expired sandboxes uses the only login that may delete.
       PURGE_DATABASE_URL: postgresql://wallety_purger:wallety_purger@postgres:5432/wallety?schema=public
       PURGE_SECRET: local-only-cleanup-secret-not-a-secret-000
+      # The only browser origin allowed to call the API: the web app below.
+      CORS_ORIGINS: http://localhost:${WEB_PORT:-5173}
     ports:
       - "${API_PORT:-3000}:3000"
     depends_on:
@@ -64,6 +66,20 @@ services:
       WEBHOOK_SIGNING_SECRET: local-only-webhook-signing-secret-not-a-secret
       WEBHOOK_TARGET_URL: http://api:3000/webhooks/receiver
       WORKER_POLL_INTERVAL_MS: "1000"
+    depends_on:
+      api:
+        condition: service_started
+
+  # The web app: static files. The browser calls the API directly, from another origin,
+  # so the address the browser sees is fixed when the image is built.
+  web:
+    image: wallety-web:local
+    build:
+      context: ./web
+      args:
+        VITE_API_URL: http://localhost:${API_PORT:-3000}
+    ports:
+      - "${WEB_PORT:-5173}:8080"
     depends_on:
       api:
         condition: service_started

@@ -1,0 +1,15 @@
+{
+  "name": "@wallety/api-types-generator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Generates web/src/api/schema.d.ts from the OpenAPI document of the API. Kept apart because openapi-typescript needs the TypeScript 5 compiler API, while the rest of the repository is on TypeScript 7.",
+  "scripts": {
+    "generate": "node generate.mjs",
+    "check": "node generate.mjs --check"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

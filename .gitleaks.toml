@@ -1,0 +1,15 @@
+# Secret scanning: `gitleaks git .` reads the whole history with the default rules.
+# The values below are placeholders written in test files, long enough to pass the
+# minimum-length check of the configuration loader. They protect nothing.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Placeholder secrets used only by the test suites"
+regexTarget = "secret"
+regexes = [
+  '''^a-signing-secret-with-at-least-32-chars$''',
+  '''^a-purge-secret-with-at-least-32-chars$''',
+  '''^test-jwt-secret-with-enough-length-0123$''',
+  '''^test-purge-secret-with-enough-length-01$''',
+]
